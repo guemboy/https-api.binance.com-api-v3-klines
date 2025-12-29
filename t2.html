@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Binance Pro v.Ultimate</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        :root { --bg: #0b0e11; --card: #1e2329; --yellow: #f0b90b; --green: #2ebd85; --red: #f6465d; }
+        body { background-color: var(--bg); color: #eaecef; font-family: 'Inter', sans-serif; overflow: hidden; }
+        #chart-container { width: 100%; height: 100%; background: radial-gradient(circle at 50% 50%, #1e2329 0%, #0b0e11 100%); }
+        .tf-btn.active { color: var(--yellow); border-bottom: 2px solid var(--yellow); }
+        .order-row { display: grid; grid-template-columns: 1fr 1fr; font-size: 10px; height: 16px; position: relative; }
+        .order-bg { position: absolute; right: 0; top: 1px; bottom: 1px; opacity: 0.12; transition: width 0.3s; }
+        
+        @media (max-width: 768px) {
+            .desktop-only { display: none !important; }
+            .sidebar { width: 100% !important; border-top: 1px solid #2b3139; padding: 12px !important; order: 2; }
+            .chart-area { height: 45vh !important; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="flex flex-col h-screen">
+    <div class="h-[55px] bg-[#1e2329] border-b border-[#2b3139] flex items-center px-4 justify-between shrink-0">
+        <div class="flex items-center gap-4">
+            <svg viewBox="0 0 24 24" class="w-6 h-6 fill-[#F0B90B]"><path d="M12 2L4.5 20.29L5.21 21L12 18L18.79 21L19.5 20.29L12 2Z"/></svg>
+            <div class="flex flex-col">
+                <select id="coin-selector" class="bg-transparent text-white font-bold text-sm outline-none" onchange="switchAsset()">
+                    <option value="BTCUSDT">BTC/USDT</option>
+					<option value="ETHUSDT">ETH/USDT</option>
+					<option value="BNBUSDT">BNB/USDT</option>
+					<option value="SOLUSDT">SOL/USDT</option>
+					<option value="DOGEUSDT">DOGE/USDT</option>
+					<option value="PEPEUSDT">PEPE/USDT</option>
+					<option value="XRPUSDT">XRP/USDT</option>
+					<option value="ADAUSDT">ADA/USDT</option>
+                </select>
+                <div class="flex items-center gap-2">
+                    <span id="live-price" class="text-xs font-bold text-green-500 leading-none">0.00</span>
+                    <span id="price-dir" class="text-[9px]">▲</span>
+                </div>
+            </div>
+        </div>
+        <div class="flex items-center gap-3">
+            <div class="desktop-only text-right mr-4 text-[10px] text-gray-500 uppercase">
+                <div>24h High: <span id="h-24" class="text-white">--</span></div>
+                <div>24h Low: <span id="l-24" class="text-white">--</span></div>
+            </div>
+            <span class="bg-yellow-500/10 text-yellow-500 text-[10px] font-bold px-2 py-1 rounded border border-yellow-500/20">BINANCE PRO</span>
+        </div>
+    </div>
+
+    <div class="flex flex-1 overflow-hidden flex-col md:flex-row">
+        <div class="desktop-only w-[180px] bg-[#161a1e] border-r border-[#2b3139] flex flex-col font-mono p-1">
+            <div id="asks" class="flex flex-col-reverse flex-1 overflow-hidden"></div>
+            <div id="spread" class="h-7 flex items-center justify-center font-bold text-xs bg-[#1e2329] my-1 border-y border-gray-800">--</div>
+            <div id="bids" class="flex flex-col flex-1 overflow-hidden"></div>
+        </div>
+
+        <div class="flex-1 relative flex flex-col chart-area">
+            <div class="h-8 bg-[#161a1e] border-b border-[#2b3139] flex items-center px-3 gap-6 text-[10px] text-gray-500">
+                <div class="flex gap-4">
+                    <button onclick="switchTF('1m', this)" class="tf-btn active">1m</button>
+                    <button onclick="switchTF('5m', this)" class="tf-btn">5m</button>
+                    <button onclick="switchTF('1h', this)" class="tf-btn">1H</button>
+                </div>
+                <div class="h-3 w-[1px] bg-gray-700"></div>
+                <div class="flex gap-2 text-[9px]">
+                    <span class="text-yellow-500">MA(7)</span>
+                    <span class="text-purple-500">MA(25)</span>
+                    <span class="text-blue-400">MA(99)</span>
+                </div>
+            </div>
+            <div id="chart-container"></div>
+            
+            <div id="result-overlay" class="absolute inset-0 z-50 flex items-center justify-center pointer-events-none hidden">
+                <div id="result-card" class="bg-[#1e2329] border-2 p-8 rounded-2xl shadow-2xl text-center transition-all duration-300 scale-0">
+                    <h2 id="res-title" class="text-3xl font-black italic mb-2"></h2>
+                    <p id="res-amt" class="text-xl font-bold"></p>
+                </div>
+            </div>
+        </div>
+
+        <div class="sidebar w-[300px] bg-[#1e2329] border-l border-[#2b3139] flex flex-col p-4 shrink-0 overflow-y-auto">
+            <div class="space-y-4">
+                <div class="bg-[#2b3139] rounded p-2 border border-transparent focus-within:border-yellow-500 transition-colors">
+                    <label class="text-[9px] text-gray-500 block uppercase font-bold">Investment Amount (USDT)</label>
+                    <input type="number" id="trade-amount" class="w-full bg-transparent text-right font-black text-white text-xl outline-none" value="100">
+                </div>
+                
+                <div>
+                    <label class="text-[9px] text-gray-500 block uppercase font-bold mb-2">Trade Duration</label>
+                    <div class="grid grid-cols-4 gap-1">
+                        <button onclick="setDur(15, this)" class="dur-btn bg-[#2b3139] py-2 rounded text-[10px] font-bold border border-yellow-500 text-yellow-500">15s</button>
+                        <button onclick="setDur(30, this)" class="dur-btn bg-[#2b3139] py-2 rounded text-[10px] font-bold border border-transparent">30s</button>
+                        <button onclick="setDur(60, this)" class="dur-btn bg-[#2b3139] py-2 rounded text-[10px] font-bold border border-transparent">1m</button>
+                        <button onclick="setDur(300, this)" class="dur-btn bg-[#2b3139] py-2 rounded text-[10px] font-bold border border-transparent">5m</button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 pt-2">
+                    <button onclick="execute('UP')" class="bg-[#2ebd85] hover:brightness-110 py-4 rounded-xl font-black text-white text-sm shadow-lg active:scale-95 transition-all">LONG ↑</button>
+                    <button onclick="execute('DOWN')" class="bg-[#f6465d] hover:brightness-110 py-4 rounded-xl font-black text-white text-sm shadow-lg active:scale-95 transition-all">SHORT ↓</button>
+                </div>
+            </div>
+
+            <div class="mt-6 flex-1">
+                <div class="text-[10px] font-black text-gray-500 border-b border-gray-700 pb-2 mb-3 uppercase flex justify-between">
+                    <span>Live Positions</span>
+                    <span id="pos-count" class="text-yellow-500">0</span>
+                </div>
+                <div id="pos-list" class="space-y-2"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let chart, candleSeries, ma7, ma25, ma99, wsKline, wsTrade, currentCandle;
+let currentCoin = 'BTCUSDT';
+let currentInterval = '1m';
+let currentPrice = 0;
+let lastPrice = 0;
+let tradeDuration = 15;
+let positions = [];
+
+function init() {
+    const container = document.getElementById('chart-container');
+    container.innerHTML = '';
+    chart = LightweightCharts.createChart(container, {
+        layout: { background: { color: 'transparent' }, textColor: '#848e9c', fontSize: 10 },
+        grid: { vertLines: { visible: false }, horzLines: { color: 'rgba(43, 49, 57, 0.1)' } },
+        timeScale: { borderColor: '#2b3139', timeVisible: true, secondsVisible: true, rightOffset: 10 },
+        priceScale: { borderColor: '#2b3139' },
+        crosshair: { mode: 0 }
+    });
+
+    candleSeries = chart.addCandlestickSeries({
+        upColor: '#2ebd85', downColor: '#f6465d', borderVisible: false, wickUpColor: '#2ebd85', wickDownColor: '#f6465d'
+    });
+
+    ma7 = chart.addLineSeries({ color: '#f0b90b', lineWidth: 1, priceLineVisible: false });
+    ma25 = chart.addLineSeries({ color: '#963ce2', lineWidth: 1, priceLineVisible: false });
+    ma99 = chart.addLineSeries({ color: '#00b4ff', lineWidth: 1, priceLineVisible: false });
+
+    loadHistory();
+}
+
+async function loadHistory() {
+    if (wsKline) wsKline.close();
+    if (wsTrade) wsTrade.close();
+
+    const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=${currentCoin}&interval=${currentInterval}&limit=200`);
+    const data = await res.json();
+    const candles = data.map(d => ({
+        time: d[0] / 1000, open: parseFloat(d[1]), high: parseFloat(d[2]), low: parseFloat(d[3]), close: parseFloat(d[4])
+    }));
+    
+    candleSeries.setData(candles);
+    updateMA(candles);
+    currentCandle = candles[candles.length - 1];
+    startWS();
+}
+
+function updateMA(data) {
+    const calc = (p) => data.map((v, i) => {
+        if (i < p) return null;
+        const slice = data.slice(i - p, i);
+        return { time: v.time, value: slice.reduce((a, b) => a + b.close, 0) / p };
+    }).filter(x => x);
+    ma7.setData(calc(7));
+    ma25.setData(calc(25));
+    ma99.setData(calc(99));
+}
+
+function startWS() {
+    const sym = currentCoin.toLowerCase();
+    wsKline = new WebSocket(`wss://stream.binance.com:9443/ws/${sym}@kline_${currentInterval}`);
+    wsKline.onmessage = (e) => {
+        const k = JSON.parse(e.data).k;
+        currentCandle = { time: k.t/1000, open: parseFloat(k.o), high: parseFloat(k.h), low: parseFloat(k.l), close: parseFloat(k.c) };
+        candleSeries.update(currentCandle);
+    };
+
+    wsTrade = new WebSocket(`wss://stream.binance.com:9443/ws/${sym}@aggTrade`);
+    wsTrade.onmessage = (e) => {
+        const t = JSON.parse(e.data);
+        currentPrice = parseFloat(t.p);
+        
+        const priceEl = document.getElementById('live-price');
+        priceEl.innerText = currentPrice.toLocaleString(undefined, {minimumFractionDigits: 2});
+        priceEl.style.color = currentPrice >= lastPrice ? '#2ebd85' : '#f6465d';
+        document.getElementById('price-dir').innerText = currentPrice >= lastPrice ? '▲' : '▼';
+        document.getElementById('spread').innerText = currentPrice.toLocaleString();
+        
+        if (currentCandle) {
+            currentCandle.close = currentPrice;
+            candleSeries.update(currentCandle);
+        }
+        
+        updateOrderBook(currentPrice);
+        refreshPositions();
+        lastPrice = currentPrice;
+    };
+}
+
+function execute(dir) {
+    const amt = document.getElementById('trade-amount').value;
+    const entry = currentPrice;
+    
+    const line = candleSeries.createPriceLine({
+        price: entry,
+        color: dir === 'UP' ? '#2ebd85' : '#f6465d',
+        lineWidth: 2, lineStyle: 2, axisLabelVisible: true,
+        title: `${dir} IN`
+    });
+
+    positions.push({
+        id: Date.now(), dir, entry, amt,
+        expiry: Date.now() + (tradeDuration * 1000),
+        line
+    });
+}
+
+function refreshPositions() {
+    const now = Date.now();
+    positions = positions.filter(p => {
+        if (now >= p.expiry) {
+            const win = p.dir === 'UP' ? currentPrice > p.entry : currentPrice < p.entry;
+            candleSeries.removePriceLine(p.line);
+            showRes(win, p.amt);
+            return false;
+        }
+        return true;
+    });
+    
+    document.getElementById('pos-count').innerText = positions.length;
+    document.getElementById('pos-list').innerHTML = positions.map(p => {
+        const pnl = ((currentPrice - p.entry) / p.entry * 100).toFixed(2);
+        const profit = p.dir === 'UP' ? pnl : -pnl;
+        return `
+            <div class="bg-[#2b3139] p-3 rounded-lg border-l-4 ${p.dir==='UP'?'border-green-500':'border-red-500'} flex justify-between items-center">
+                <div>
+                    <div class="text-[9px] text-gray-500 font-bold uppercase">${p.dir} Position</div>
+                    <div class="text-xs font-black ${profit >= 0 ? 'text-green-500' : 'text-red-500'}">${profit}%</div>
+                </div>
+                <div class="text-yellow-500 font-mono text-xs font-bold">${Math.ceil((p.expiry - now)/1000)}s</div>
+            </div>
+        `;
+    }).join('');
+}
+
+function showRes(win, amt) {
+    const overlay = document.getElementById('result-overlay');
+    const card = document.getElementById('result-card');
+    overlay.classList.remove('hidden');
+    card.style.transform = "scale(1)";
+    document.getElementById('res-title').innerText = win ? "TAKE PROFIT" : "LOSS";
+    document.getElementById('res-title').style.color = win ? "#2ebd85" : "#f6465d";
+    document.getElementById('res-amt').innerText = win ? `+THB${(amt*0.9).toFixed(2)}` : `-THB${amt}`;
+    setTimeout(() => { card.style.transform = "scale(0)"; setTimeout(() => overlay.classList.add('hidden'), 500); }, 2000);
+}
+
+function updateOrderBook(p) {
+    const gen = (c) => Array.from({length:8}, (_, i) => `
+        <div class="order-row">
+            <div class="order-bg bg-${c==='red'?'red-500':'green-500'}" style="width: ${Math.random()*90}%"></div>
+            <span class="${c==='red'?'text-red-500':'text-green-500'} z-10 font-mono">${(p + (c==='red'?i*0.1:-i*0.1)).toFixed(2)}</span>
+            <span class="text-right text-gray-500 z-10 font-mono">${(Math.random()*0.4).toFixed(3)}</span>
+        </div>`).join('');
+    document.getElementById('asks').innerHTML = gen('red');
+    document.getElementById('bids').innerHTML = gen('green');
+}
+
+function setDur(s, btn) {
+    tradeDuration = s;
+    document.querySelectorAll('.dur-btn').forEach(b => b.classList.remove('border-yellow-500', 'text-yellow-500'));
+    btn.classList.add('border-yellow-500', 'text-yellow-500');
+}
+
+function switchAsset() {
+    currentCoin = document.getElementById('coin-selector').value;
+    init();
+}
+
+function switchTF(tf, btn) {
+    currentInterval = tf;
+    document.querySelectorAll('.tf-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    init();
+}
+
+window.onload = init;
+</script>
+</body>
+</html>
